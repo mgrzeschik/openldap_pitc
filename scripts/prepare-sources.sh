@@ -46,6 +46,10 @@ if grep -qE '__spec_(build|install)_post' "$UPSPEC"; then
   echo "ERROR: upstream spec redefines __spec_*_post; our hooks would be lost" >&2
   exit 1
 fi
+if ! grep -qE '^%bcond(_with)?[[:space:]]+servers' "$UPSPEC"; then
+  echo "ERROR: upstream spec has no 'servers' bcond any more; openldap-servers would not be built" >&2
+  exit 1
+fi
 for w in enable-argon2 passwd/sha2 lastbind; do
   if grep -q -- "$w" "$UPSPEC"; then
     echo "WARNING: upstream spec now mentions '$w'; check for duplicate files/subpackages" >&2

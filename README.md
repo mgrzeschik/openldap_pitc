@@ -1,7 +1,9 @@
 # openldap-pitc
 
 Rocky Linux openldap + argon2 / pw-sha2 / lastbind modules, built in Copr
-for EL9 and EL10 from one SRPM.
+for EL9 and EL10 from one SRPM, based on the Rocky `r10s` spec (`UPSTREAM_TAG`).
+The upstream spec has `%bcond servers 0`; `openldap.pitc.spec` turns it on,
+so `openldap-servers` is built on both targets.
 
 ```
 .copr/Makefile              Copr make_srpm entry point
@@ -15,8 +17,8 @@ UPSTREAM_TAG                pinned upstream tag (one line)
 ## First setup
     PUSH=0 scripts/bump-upstream.sh        # fills UPSTREAM_TAG
     make -f .copr/Makefile srpm outdir=$PWD/srpm
-    mock -r rocky-9-x86_64  srpm/openldap-*.src.rpm
-    mock -r rocky-10-x86_64 srpm/openldap-*.src.rpm
+    mock -r rocky+epel-9-x86_64  srpm/openldap-*.src.rpm
+    mock -r alma+epel-10-x86_64  srpm/openldap-*.src.rpm
 
 ## Copr
 SCM package, build method make_srpm, subdirectory and spec empty,
