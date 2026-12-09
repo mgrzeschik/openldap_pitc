@@ -1,5 +1,9 @@
 # pitc additions on top of the Rocky Linux openldap spec (EL9 + EL10).
 #
+# Based on the Rocky r10s spec for EL9 and EL10. That spec has
+# "%%bcond servers 0" (RHEL 10 does not ship slapd); we switch it on, so
+# openldap-servers is built on both targets.
+#
 # The upstream spec is shipped inside the SRPM as Source9999 and included at
 # the end of this preamble. Our build/install steps (pitc_build_post,
 # pitc_install_post) run after upstream's whole %%build / %%install body --
@@ -14,6 +18,9 @@
 # Deliberately not named *.spec: Copr imports the SRPM into dist-git, which
 # requires exactly one .spec file in the package.
 Source9999: openldap.upstream.inc
+
+# Same as "rpmbuild --with servers": turns on upstream's %%bcond servers
+%global _with_servers --with-servers
 
 # argon2 module via the libsodium backend. libsodium comes from EPEL on
 # EL9/EL10: needed in the build chroot (Copr epel-* chroots have it) and on

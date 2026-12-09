@@ -6,7 +6,7 @@ trap 'echo "ERROR: line ${LINENO}: \"${BASH_COMMAND}\" failed (exit $?)" >&2' ER
 cd "$(dirname "$0")/.."
 
 UPSTREAM=${UPSTREAM:-https://git.rockylinux.org/staging/rpms/openldap.git}
-BRANCH=${BRANCH:-r10s}  # r10s = Rocky 10 tags, r9 = stock EL9 line
+BRANCH=${BRANCH:-r10s}  # r10s = Rocky 10 tags (also built for EL9)
 PREFIX="imports/${BRANCH}/"
 PUSH=${PUSH:-1}         # PUSH=0: update file only, no commit/push
 
