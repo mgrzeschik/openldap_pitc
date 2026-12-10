@@ -1,6 +1,6 @@
 #!/bin/bash
 # Point UPSTREAM_TAG at the newest Rocky tag; commit + push if it changed.
-# The push triggers the Copr webhook, which rebuilds for EL9 and EL10.
+# The push starts a new pipeline (SRPM test, Copr build) on GitLab.
 set -Eeuo pipefail
 trap 'echo "ERROR: line ${LINENO}: \"${BASH_COMMAND}\" failed (exit $?)" >&2' ERR
 cd "$(dirname "$0")/.."

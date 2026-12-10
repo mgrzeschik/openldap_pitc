@@ -1,0 +1,117 @@
+# openldap-pitc: Rocky openldap + argon2/pw-sha2/lastbind modules for EL9 and
+# EL10, built in Copr.
+#
+# Pipelines
+#   schedule / "Run pipeline":
+#     report  newest openldap tag per Rocky line vs. UPSTREAM_TAG
+#     bump    if TRACK_LINE has a newer tag: commit UPSTREAM_TAG and push.
+#             The push starts a push pipeline (below).
+#   push / merge request:
+#     srpm    build the SRPM exactly like Copr does (test)
+#     copr    COPR_MODE=cli only: submit that SRPM to Copr (default branch)
+#   Each new version opens one GitLab issue (needs GITLAB_TOKEN).
+#
+# CI/CD variables (Settings > CI/CD > Variables, masked + protected):
+#   GITLAB_TOKEN  project access token of THIS project: role Maintainer,
+#                 scopes "api" and "write_repository". Pushes the bump and
+#                 opens issues. (Pushes with CI_JOB_TOKEN start no pipeline.)
+#   COPR_CONFIG   COPR_MODE=cli only: variable type "File", content = the
+#                 config shown on https://copr.fedorainfracloud.org/api/
+#
+# Schedule: Build > Pipeline schedules, e.g. "17 6 * * *", Europe/Zurich,
+# target branch = default branch.
+
+variables:
+  TRACK_LINE: r10s                  # Rocky line whose newest tag gets built
+  CHECK_LINES: "r9 r10s r10-beta"   # lines listed in the report
+  UPSTREAM: https://git.rockylinux.org/staging/rpms/openldap.git
+  COPR_MODE: webhook                # webhook: Copr SCM package + GitLab webhook
+                                    # cli:     this pipeline uploads the SRPM
+  COPR_PROJECT: mgrzeschik/openldap
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger|push|merge_request_event)$/
+
+default:
+  image: quay.io/fedora/fedora:latest
+
+stages: [check, bump, srpm, copr]
+
+.on-check: &on_check
+  rules:
+    - if: $CI_PIPELINE_SOURCE =~ /^(schedule|web|api|trigger)$/
+
+report:
+  stage: check
+  <<: *on_check
+  before_script:
+    - dnf -y -q install git-core curl jq >/dev/null
+  script:
+    - bash ci/check-upstream.sh "$(head -n1 UPSTREAM_TAG | tr -d '[:space:]')"
+    - |
+      . ./check.env
+      # one issue per newer tag on another line (e.g. a beta), opened once
+      for t in ${NEWER_TAGS//,/ }; do
+        bash ci/notify-issue.sh "openldap: $t available (tracking $TRACK_LINE)" report.md
+      done
+  artifacts:
+    paths: [report.md]
+    reports:
+      dotenv: check.env
+    expire_in: 30 days
+
+bump:
+  stage: bump
+  <<: *on_check
+  needs: [report]
+  resource_group: upstream-bump       # never two bumps at the same time
+  before_script:
+    - dnf -y -q install git-core curl gawk jq >/dev/null
+  script:
+    - |
+      case "$TRACK_STATUS" in
+        same)  echo "Up to date: $TRACK_TAG"; exit 0 ;;
+        older) echo "WARNING: pinned tag is newer than $TRACK_LINE ($TRACK_TAG); not downgrading."
+               echo "Set TRACK_LINE to the line you pinned, or pin a $TRACK_LINE tag."; exit 0 ;;
+      esac
+      [ -n "${GITLAB_TOKEN:-}" ] || { echo "ERROR: GITLAB_TOKEN not set, cannot push the bump" >&2; exit 1; }
+      git config --global user.name  "openldap-bump-bot"
+      git config --global user.email "openldap-bump-bot@${CI_SERVER_HOST}"
+      git config --global push.default current
+      git checkout -B "$CI_COMMIT_BRANCH"
+      git remote set-url origin "${CI_SERVER_PROTOCOL}://oauth2:${GITLAB_TOKEN}@${CI_SERVER_URL#*://}/${CI_PROJECT_PATH}.git"
+      old=$(head -n1 UPSTREAM_TAG | tr -d '[:space:]')
+      BRANCH="$TRACK_LINE" PUSH=1 bash scripts/bump-upstream.sh
+      new=$(head -n1 UPSTREAM_TAG | tr -d '[:space:]')
+      { echo "Rebased \`$old\` -> \`$new\` on \`$CI_COMMIT_BRANCH\`."
+        echo "The push pipeline builds the SRPM and starts the Copr build."
+        echo; cat report.md; } > issue.md
+      bash ci/notify-issue.sh "openldap: rebased on $new" issue.md
+
+srpm:
+  stage: srpm
+  rules:
+    - if: $CI_PIPELINE_SOURCE =~ /^(push|merge_request_event)$/
+  before_script:
+    - dnf -y -q install make git-core curl rpm-build >/dev/null
+  script:
+    - make -f .copr/Makefile srpm outdir="$CI_PROJECT_DIR/srpm"
+    - rpm -qlp srpm/*.src.rpm
+    - |
+      n=$(rpm -qlp srpm/*.src.rpm | grep -c '\.spec$')
+      [ "$n" = 1 ] || { echo "ERROR: SRPM contains $n .spec files; Copr dist-git needs exactly 1" >&2; exit 1; }
+  artifacts:
+    paths: [srpm/]
+    expire_in: 7 days
+
+copr:
+  stage: copr
+  needs: [srpm]
+  rules:
+    - if: $COPR_MODE == "cli" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - dnf -y -q install copr-cli >/dev/null
+  script:
+    - '[ -n "${COPR_CONFIG:-}" ] || { echo "ERROR: COPR_CONFIG (File variable) not set" >&2; exit 1; }'
+    - copr-cli --config "$COPR_CONFIG" build --nowait "$COPR_PROJECT" srpm/*.src.rpm
