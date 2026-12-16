@@ -1,6 +1,7 @@
 #!/bin/bash
 # Point UPSTREAM_TAG at the newest Rocky tag; commit + push if it changed.
-# The push starts a new pipeline (SRPM test, Copr build) on GitLab.
+# Manual alternative to the pipeline: the push triggers the Copr webhook
+# of the branch you push to.
 set -Eeuo pipefail
 trap 'echo "ERROR: line ${LINENO}: \"${BASH_COMMAND}\" failed (exit $?)" >&2' ERR
 cd "$(dirname "$0")/.."

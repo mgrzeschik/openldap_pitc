@@ -6,12 +6,13 @@ The upstream spec has `%bcond servers 0`; `openldap.pitc.spec` turns it on,
 so `openldap-servers` is built on both targets.
 
 ```
-.gitlab-ci.yml              daily upstream check, bump, SRPM test, Copr build
-.copr/Makefile              SRPM entry point (Copr make_srpm and the CI job)
+.gitlab-ci.yml              daily upstream check -> staging branch + merge request
+.copr/Makefile              SRPM entry point for Copr (make_srpm)
 ci/check-upstream.sh        newest tag per Rocky line vs. UPSTREAM_TAG
-ci/notify-issue.sh          open a GitLab issue (once) for new versions
+ci/stage-update.sh          push new tag to the staging branch, open/update the MR
+ci/notify-issue.sh          open a GitLab issue (once) for newer tags on other lines
 scripts/prepare-sources.sh  fetch upstream tag + sources into _work/SOURCES
-scripts/bump-upstream.sh    set UPSTREAM_TAG to the newest tag, commit, push
+scripts/bump-upstream.sh    manual: set UPSTREAM_TAG to the newest tag, commit, push
 openldap.pitc.spec          our additions; %include's the upstream spec
 UPSTREAM_TAG                pinned upstream tag (one line)
 ```
@@ -22,23 +23,48 @@ UPSTREAM_TAG                pinned upstream tag (one line)
     mock -r rocky+epel-9-x86_64  srpm/openldap-*.src.rpm
     mock -r alma+epel-10-x86_64  srpm/openldap-*.src.rpm
 
+## Update flow
+1. A scheduled pipeline compares the newest tag on `TRACK_LINE` with
+   `UPSTREAM_TAG` on the default branch.
+2. If it is newer, the pipeline commits it to the `staging` branch and
+   pushes. The GitLab webhook for `staging` makes Copr build it in the
+   staging project.
+3. The pipeline opens a merge request `staging` -> default branch, assigned
+   to `MR_ASSIGNEES` (GitLab sends them an email). If a newer tag arrives
+   while the MR is open, it is added on top of `staging` and the MR updated;
+   fixes pushed to `staging` are kept.
+4. Merging the MR pushes the default branch; its webhook makes Copr build
+   the production project.
+
+An MR closed without merging is not reopened for the same tag; delete the
+`staging` branch to stage it again.
+
 ## GitLab setup
-See the header of `.gitlab-ci.yml`: one project access token
-(`GITLAB_TOKEN`) and one pipeline schedule.
+- CI/CD variable `GITLAB_TOKEN` (masked, protected): project access token
+  of this project, role Developer, scopes `api` and `write_repository`.
+- `MR_ASSIGNEES` in `.gitlab-ci.yml`: GitLab usernames of the reviewers.
+- Pipeline schedule (Build > Pipeline schedules), e.g. `17 6 * * *`,
+  Europe/Zurich, on the default branch.
+- Optional, for an email address without a GitLab account:
+  Settings > Integrations > Emails on push, recipients = that address,
+  branches = all (the staging push then mails it).
 
-## Copr
-Two ways, selected with `COPR_MODE` in `.gitlab-ci.yml`:
+## Copr setup
+Two Copr projects, each with one SCM package `openldap`:
 
-- `webhook` (default): Copr package of type SCM, clone URL = this GitLab
-  repo, build method make_srpm, subdirectory and spec empty, auto-rebuild
-  on. Add the GitLab webhook URL from the Copr project's
-  Settings > Integrations to this project's Settings > Webhooks (push
-  events). Copr must be able to reach and clone this GitLab instance.
-- `cli`: the pipeline builds the SRPM and uploads it with copr-cli. Works
-  when Copr cannot reach this GitLab. Needs the `COPR_CONFIG` file variable;
-  don't configure the webhook then, or every push builds twice.
+| Copr project | committish | GitLab webhook branch filter |
+|---|---|---|
+| `openldap-staging` | `staging` | `staging` |
+| `openldap` | `main` (default branch) | `main` |
 
-Enable EL9 and EL10 EPEL chroots in the Copr project (libsodium is in EPEL).
+Package settings in both: clone URL = this GitLab repo, build method
+make_srpm, subdirectory and spec empty, auto-rebuild on. Enable the EL9 and
+EL10 EPEL chroots (libsodium is in EPEL).
+
+In GitLab, add two webhooks (Settings > Webhooks): the URL from each Copr
+project's Settings > Integrations (GitLab), trigger "Push events" with the
+branch filter from the table. Copr must be able to reach and clone this
+GitLab instance.
 
 ## Build hooks: native vs. legacy
 `openldap.pitc.spec` runs the contrib build/install after upstream's
